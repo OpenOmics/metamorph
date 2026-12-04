@@ -3,7 +3,7 @@
         {
             "name": "KRAKEN2_DB",
             "to": "/data2/KRAKEN_DB2",
-            "from": "/data/OpenOmics/references/metamorph/kraken2/k2_pluspfp_08gb_20240112",
+            "from": "/data/OpenOmics/references/kraken/k2_pluspf_20241228",
             "mode": "rw"
         }, {
             "name": "KRAKEN_DB",
@@ -83,7 +83,7 @@
         }, {
             "name": "metaphlan_db",
             "to": "/data2/metaphlan",
-            "from": "/data/OpenOmics/references/metamorph/metaphlan",
+            "from": "/data/OpenOmics/references/metamorph/metaphlan/mpa_vJan26_CHOCOPhlAnSGB_202605",
             "mode": "rw"
         }, {
             "name": "hg38_bowtie_index",
