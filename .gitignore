@@ -174,3 +174,6 @@ test.sh
 test_*/
 tmp_*/
 .*vscode
+
+# Vignette output
+zymo-d6305-d6306-vignette/

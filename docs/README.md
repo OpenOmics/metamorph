@@ -3,25 +3,28 @@
 > **Please Note:** When a commit is pushed to the `docs/` directory, it triggers a [github actions workflow](https://github.com/OpenOmics/metamorph/actions) to build the static-site and push it to the gh-pages branch.
 
 ### Installation
+
+Use a dedicated environment for the documentation dependencies.
+
 ```bash
 # Clone the Repository
 git clone https://github.com/OpenOmics/metamorph.git
 cd metamorph/
 # Create a virtual environment
-python3 -m venv .venv
+python3 -m venv venv/docs
 # Activate the virtual environment
-. .venv/bin/activate
+. venv/docs/bin/activate
 # Update pip
-pip install --upgrade pip
+python -m pip install --upgrade pip
 # Download Dependencies
-pip install -r docs/requirements.txt
+python -m pip install -r docs/requirements.txt
 ```
 
 ### Preview while editing  
 MkDocs includes a previewing server, so you can view your updates live and as you write your documentation. The server will automatically rebuild the site upon editing and saving a file.  
 ```bash
 # Activate the virtual environment
-. .venv/bin/activate
+. venv/docs/bin/activate
 # Start serving your documentation
 mkdocs serve
 ```
