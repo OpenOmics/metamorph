@@ -349,7 +349,7 @@ Both thresholds are generic defaults, not tuned to any particular organism or sa
 
 ## 4. Output cleanup
 
-Every `metamorph run` invocation ends with a terminal `cleanup_cruft` rule. It is guaranteed to run after every other rule in the pipeline — its input is the complete list of files the run produces, so Snakemake cannot schedule it until everything else has already finished. It deletes or compresses files according to `config/cleanup.json`, a manifest that ships with the pipeline and can be edited to add or remove cleanup targets without touching any workflow code.
+Every `metamorph run` invocation ends with a terminal `cleanup_cruft` rule. It is guaranteed to run after every other rule in the pipeline — its input is the complete list of files the run produces, so Snakemake cannot schedule it until everything else has already finished. It deletes or compresses files according to `config/cleanup.json`, a manifest that the pipeline copies into the output directory. Edit `<output>/config/cleanup.json` to add or remove cleanup targets for an existing run. Snakemake schedules cleanup again when the manifest changes.
 
 ### 4.1 Manifest format
 

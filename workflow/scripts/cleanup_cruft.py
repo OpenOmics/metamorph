@@ -73,19 +73,26 @@ def do_compress_indexed(project_dir, entries, dry_run):
         pattern = entry["pattern"]
         preset = entry.get("tabix_preset")
         extra_args = entry.get("tabix_args", [])
-        matches = resolve(project_dir, pattern)
-        if not matches:
+        uncompressed = {
+            f"{path}.gz": path for path in resolve(project_dir, pattern)
+            if os.path.isfile(path) and not path.endswith((".gz", ".gz.tbi", ".gz.csi"))
+        }
+        # bgzip removes the source before tabix runs. Look for its output
+        # so a retry can index it even if the source is already gone.
+        compressed = resolve(project_dir, f"{pattern}.gz")
+        paths_to_index = uncompressed.keys() | {path for path in compressed if os.path.isfile(path)}
+        if not paths_to_index:
             log(f"compress_indexed: no files matched `{pattern}`, skipping")
             continue
-        for path in matches:
-            if path.endswith(".gz"):
-                continue
-            log(f"compress_indexed: bgzip -l 9 {path}")
-            if not dry_run:
-                subprocess.run(["bgzip", "-f", "-l", "9", path], check=True)
+        for gz_path in sorted(paths_to_index):
+            path = uncompressed.get(gz_path)
+            if path is not None:
+                log(f"compress_indexed: bgzip -l 9 {path}")
+                if not dry_run:
+                    subprocess.run(["bgzip", "-f", "-l", "9", path], check=True)
 
-            gz_path = f"{path}.gz"
-            tabix_cmd = ["tabix"]
+            # Replace an existing or partial index when cleanup runs again.
+            tabix_cmd = ["tabix", "-f"]
             if preset:
                 tabix_cmd += ["-p", preset]
             tabix_cmd += extra_args

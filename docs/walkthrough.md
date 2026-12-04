@@ -85,16 +85,21 @@ job                              count
 -----------------------------  -------
 all                                  1
 bowtie2_dehost                       2
+cleanup_cruft                        1
 dna_centrifuger                      2
+dna_qc_summary_merge                 1
+dna_sample_qc_summary                2
 metawrap_read_qc_skipBmtagger        2
-total                                 7
+total                               11
 ```
 
-Per sample, that's three real steps chained together:
+Each sample goes through three preprocessing and classification steps:
 
 1. **`metawrap_read_qc_skipBmtagger`** — trims adapters and low-quality bases (Trim-Galore/Cutadapt via metaWRAP's `read_qc` module) and runs FastQC before/after trimming.
 2. **`bowtie2_dehost`** — aligns trimmed reads to the hg38 host genome and keeps only the read pairs where *neither* mate mapped, removing host contamination. This is the step that specifically needs the hg38-spiked reads in our test set to do anything meaningful — a purely microbial test file would pass through this step with (almost) nothing removed.
 3. **`dna_centrifuger`** — classifies the dehosted reads taxonomically against a GTDB+RefSeq index, producing a per-sample classification and quantification report.
+
+Every mode also writes one DNA QC summary per sample, merges those summaries into a cohort report, and runs cleanup after the other jobs finish.
 
 This is the cheapest, fastest mode, and a good default for "does my data look reasonable" checks before committing to the more expensive modes below.
 
@@ -112,12 +117,17 @@ job                                 count
 --------------------------------  -------
 all                                     1
 bowtie2_dehost                          2
+cleanup_cruft                           1
 dna_centrifuger                         2
+dna_centrifuger_taxonomy                1
 dna_humann_classify                     2
 dna_humann_diversity_calculation        1
 dna_humann_summarize                    1
+dna_qc_summary_merge                    1
+dna_read_based_master_sheet             1
+dna_sample_qc_summary                   2
 metawrap_read_qc_skipBmtagger           2
-total                                  11
+total                                  17
 ```
 
 `dna_humann_classify` runs per sample; `dna_humann_diversity_calculation` and `dna_humann_summarize` each run once across *all* samples in the sheet — they merge per-sample gene family/pathway abundance tables and compute diversity metrics (Shannon, richness, Jaccard, UniFrac), which is why those two only appear once regardless of sample count. Use `--shallow-profile` here if you want to skip HUMAnN3's translated-search step for a faster (if less sensitive) run.
@@ -135,24 +145,28 @@ total                                  11
 job                              count
 -----------------------------  -------
 all                                  1
+assembly_master_sheet                1
 bbtools_index_map                    2
 bin_stats                            2
 bowtie2_dehost                       2
+cleanup_cruft                        1
 contig_annotation                    1
 cumulative_bin_stats                 1
 derep_bins                           1
 dna_centrifuger                      2
 dna_decompress_dehost_reads          2
+dna_qc_summary_merge                 1
+dna_sample_qc_summary                2
 gtdbtk_classify                      1
 gunc_detection                       1
 metawrap_binning                     2
 metawrap_genome_assembly             2
 metawrap_read_qc_skipBmtagger        2
 prep_genome_info                     1
-total                               23
+total                               28
 ```
 
-This is the most expensive of the four modes, and the job count more than triples versus `pre-screen`. Notably:
+Assembly and binning more than double the job count compared with `pre-screen`. The additional steps include:
 
 - **`dna_decompress_dehost_reads`** reappears here (and *only* here) — MEGAHIT/metaSPAdes, run inside `metawrap_genome_assembly`, need uncompressed FASTQ, so metamorph decompresses the dehosted `.fastq.gz` reads specifically for this mode rather than keeping every intermediate file uncompressed by default.
 - **`metawrap_genome_assembly`** runs per sample (MEGAHIT and/or metaSPAdes, selectable via `--assembler`), followed by per-sample **`metawrap_binning`** (MetaBAT2, MaxBin2, and metaWRAP's own consensus binner).
@@ -171,24 +185,30 @@ This is the most expensive of the four modes, and the job count more than triple
 job                                 count
 --------------------------------  -------
 all                                     1
+assembly_master_sheet                   1
 bbtools_index_map                       2
 bin_stats                               2
 bowtie2_dehost                          2
+cleanup_cruft                           1
 contig_annotation                       1
 cumulative_bin_stats                    1
 derep_bins                              1
 dna_centrifuger                         2
+dna_centrifuger_taxonomy                1
 dna_decompress_dehost_reads             2
 dna_humann_classify                     2
 dna_humann_diversity_calculation        1
 dna_humann_summarize                    1
+dna_qc_summary_merge                    1
+dna_read_based_master_sheet             1
+dna_sample_qc_summary                   2
 gtdbtk_classify                         1
 gunc_detection                          1
 metawrap_binning                        2
 metawrap_genome_assembly                2
 metawrap_read_qc_skipBmtagger           2
 prep_genome_info                        1
-total                                  27
+total                                  34
 ```
 
 Each of the shared upstream steps (`metawrap_read_qc_skipBmtagger`, `bowtie2_dehost`) is computed exactly once and reused by both the read-based and assembly-based branches — Snakemake's DAG deduplicates on output file, so choosing `combined` over running `read-based` and `assembly-based` separately saves the cost of redoing QC and dehosting twice.

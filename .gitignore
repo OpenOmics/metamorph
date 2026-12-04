@@ -177,3 +177,7 @@ tmp_*/
 
 # Vignette output
 zymo-d6305-d6306-vignette/
+
+# biowulf cruft
+AGENTS.md
+docs/biowulf-agents.md
