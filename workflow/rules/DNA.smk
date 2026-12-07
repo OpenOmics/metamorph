@@ -32,6 +32,9 @@ top_centrifuger_dir        = join(workpath, config['project']['id'], "centrifuge
 top_resources_dir          = join(workpath, config['project']['id'], "resources")
 top_qc_summary_dir         = join(workpath, config['project']['id'], "qc_summary")
 
+# HUMAnN3-compatible MetaPhlAn mount from config/resources.json.
+humann3_metaphlan_db       = "/data2/metaphlan_v3"
+
 # Generic, sample-agnostic reconciliation thresholds for dna_sample_qc_summary
 # (Section below) -- not tuned to any particular organism or dataset. A
 # sample below this fraction of its raw read pairs still present after
@@ -578,6 +581,45 @@ rule dna_qc_summary_merge:
         done
         """
 
+rule dna_metaphlan:
+    """
+        Profile the final dehosted DNA reads with the standalone LATEST (Jan26) metaphlan4 index.
+
+        Metaphlan in bb3 env in metawrap container:
+            $   > singularity exec \
+                    /data/OpenOmics/SIFs/metamorph_metawrap_0.1.0.sif \
+                    bash -ce ". /opt/conda/etc/profile.d/conda.sh && conda activate bb3; metaphlan --version"
+                > INFO:    squashfuse not found, will not be able to use gocryptfs
+                > INFO:    gocryptfs not found, will not be able to use gocryptfs
+                > MetaPhlAn version 4.0.6 (1 Mar 2023)
+    """
+    input:
+        R1 = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
+        R2 = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+    output:
+        profile = join(top_metaphlan_dir, "{name}_metaphlan_jan26_profile.tsv"),
+    log:
+        join(top_log_dir, "metaphlan_dna", "{name}_metaphlan_jan26.log"),
+    params:
+        rname = "dna_metaphlan",
+        db = "/data2/metaphlan",
+        index = "mpa_vJan26_CHOCOPhlAnSGB_202605",
+        tmp_dir = config["options"]["tmp_dir"],
+    threads: int(cluster["dna_metaphlan"].get("threads", default_threads)),
+    containerized: metawrap_container,
+    shell:
+        """
+        . /opt/conda/etc/profile.d/conda.sh && conda activate bb3
+        metaphlan {input.R1:q},{input.R2:q} \
+            --input_type fastq \
+            --bowtie2db {params.db:q} \
+            --index {params.index:q} \
+            --offline --no_map \
+            --tmp_dir "{params.tmp_dir}" \
+            --nproc {threads} \
+            --output_file {output.profile:q} > {log:q} 2>&1
+        """
+
 rule dna_humann_classify:
     input:
         R1                  = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
@@ -598,7 +640,8 @@ rule dna_humann_classify:
         uniref_db           = "/data2/uniref",      # from <root>/config/resources.json
         chocophlan_db       = "/data2/chocophlan",  # from <root>/config/resources.json
         util_map_db         = "/data2/um",          # from <root>/config/resources.json
-        metaphlan_db        = "/data2/metaphlan",   # from <root>/config/resources.json
+        metaphlan_db        = humann3_metaphlan_db,
+        metaphlan_index     = "mpa_vJun23_CHOCOPhlAnSGB_202307",
         deep_mode           = "\\\n        --bypass-translated-search" if not config["options"]["shallow_profile"] else "",
     threads: int(cluster["dna_humann_classify"].get('threads', default_threads)),
     containerized: metawrap_container,
@@ -619,7 +662,7 @@ rule dna_humann_classify:
         --threads {threads} \
         --input {params.tmpread} \
         --input-format fastq.gz {params.deep_mode} \
-        --metaphlan-options "--bowtie2db {params.metaphlan_db} --nproc {threads} --offline" \
+        --metaphlan-options "--bowtie2db {params.metaphlan_db} --index {params.metaphlan_index} --nproc {threads} --offline" \
         --output-basename {params.sid} \
         --log-level DEBUG \
         --o-log {output.humann_log} \

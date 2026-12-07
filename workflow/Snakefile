@@ -26,6 +26,7 @@ top_refine_dir             = join(workpath, config['project']['id'], "metawrap_b
 top_tax_dir                = join(workpath, config['project']['id'], "metawrap_kmer")
 top_binning_dir            = join(workpath, config['project']['id'], "metawrap_binning")
 top_mags_dir               = join(workpath, config['project']['id'], "mags")
+top_metaphlan_dir          = join(top_results_dir, "metaphlan_dna")
 top_mapping_dir            = join(workpath, config['project']['id'], "humann3_dna")
 top_centrifuger_dir        = join(workpath, config['project']['id'], "centrifuger_dna")
 top_qc_summary_dir         = join(workpath, config['project']['id'], "qc_summary")
@@ -82,6 +83,7 @@ all_targets = [
         # DNA read-based mode endpoints #
         # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
         *provided([
+            expand(join(top_metaphlan_dir, "{name}_metaphlan_jan26_profile.tsv"), name=samples),
             expand(join(top_mapping_dir, '{name}_genefamilies.tsv'), name=samples),
             expand(join(top_mapping_dir, '{name}_pathabundance.tsv'), name=samples),
             expand(join(top_mapping_dir, '{name}_pathcoverage.tsv'), name=samples),

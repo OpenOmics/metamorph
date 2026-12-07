@@ -189,6 +189,13 @@
         "time": "10-00:00:00",
         "gres": "lscratch:800"
     },
+    "dna_metaphlan": {
+        "threads": 8,
+        "mem": "64G",
+        "partition": "norm",
+        "time": "1-00:00:00",
+        "gres": "lscratch:64"
+    },
     "dna_humann_classify": {
         "threads": 16,
         "mem": "128G",

@@ -76,6 +76,11 @@
             "from": "/data/OpenOmics/references/metamorph/humann",
             "mode": "rw"
         }, {
+            "name": "humann3_metaphlan_db",
+            "to": "/data2/metaphlan_v3",
+            "from": "/data/OpenOmics/references/metamorph/metaphlan/mpa_vJun23_CHOCOPhlAnSGB_202307",
+            "mode": "ro"
+        }, {
             "name": "utility_mapping",
             "to": "/data2/um",
             "from": "/data/OpenOmics/references/metamorph/utility_mapping",
@@ -84,7 +89,7 @@
             "name": "metaphlan_db",
             "to": "/data2/metaphlan",
             "from": "/data/OpenOmics/references/metamorph/metaphlan/mpa_vJan26_CHOCOPhlAnSGB_202605",
-            "mode": "rw"
+            "mode": "ro"
         }, {
             "name": "hg38_bowtie_index",
             "to": "/data2/bowtie",

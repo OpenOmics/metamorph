@@ -2,12 +2,15 @@ name: docs
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - 'docs/**'
       - '.github/workflows/docs.yml'
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
