@@ -117,8 +117,7 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
-/site
+# Generated documentation
 site/
 
 # mypy
@@ -149,9 +148,6 @@ results/
 output/
 tmp/
 scratch/
-
-# mkdocs documentation
-site/
 
 # Pipeline generated files or directories
 .tests/*/
