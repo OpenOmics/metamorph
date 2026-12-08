@@ -3,7 +3,7 @@
         {
             "name": "KRAKEN2_DB",
             "to": "/data2/KRAKEN_DB2",
-            "from": "/data/OpenOmics/references/metamorph/kraken2/k2_pluspfp_08gb_20240112",
+            "from": "/data/OpenOmics/references/kraken/k2_pluspf_20241228",
             "mode": "rw"
         }, {
             "name": "KRAKEN_DB",
@@ -76,6 +76,11 @@
             "from": "/data/OpenOmics/references/metamorph/humann",
             "mode": "rw"
         }, {
+            "name": "humann3_metaphlan_db",
+            "to": "/data2/metaphlan_v3",
+            "from": "/data/OpenOmics/references/metamorph/metaphlan/mpa_vJun23_CHOCOPhlAnSGB_202307",
+            "mode": "ro"
+        }, {
             "name": "utility_mapping",
             "to": "/data2/um",
             "from": "/data/OpenOmics/references/metamorph/utility_mapping",
@@ -83,8 +88,8 @@
         }, {
             "name": "metaphlan_db",
             "to": "/data2/metaphlan",
-            "from": "/data/OpenOmics/references/metamorph/metaphlan",
-            "mode": "rw"
+            "from": "/data/OpenOmics/references/metamorph/metaphlan/mpa_vJan26_CHOCOPhlAnSGB_202605",
+            "mode": "ro"
         }, {
             "name": "hg38_bowtie_index",
             "to": "/data2/bowtie",
@@ -106,11 +111,6 @@
             "from": "/data/CCBR_Pipeliner/db/PipeDB/Indices/GTFs/hg38",
             "mode": "rw"
         },{
-            "name": "mpa_nwk",
-            "to": "/data2/mpa_nwk_tree",
-            "from": "/data/OpenOmics/references/metamorph/metaphlan_diversity_calculation",
-            "mode": "rw"
-	    },{
             "name": "centrifuger",
             "to": "/data2/centrifuger/gtdb_r226+refseq_hvfc",
             "from": "/data/OpenOmics/references/centrifuger/gtdb_r226+refseq_hvfc",

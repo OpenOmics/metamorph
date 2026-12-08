@@ -18,8 +18,9 @@ default_memory             = cluster["__default__"]['mem']
 workpath                   = config["project"]["workpath"]
 datapath                   = config["project"]["datapath"]
 samples                    = config["samples"]
+top_results_dir            = join(workpath, config['project']['id'])
 top_log_dir                = join(workpath, "logfiles")
-top_readqc_dir             = join(workpath, config['project']['id'], "metawrap_read_qc")
+top_readqc_dir             = join(workpath, config['project']['id'], "metawrap_read_qc_skipBmtagger")
 top_trim_dir               = join(workpath, config['project']['id'], "trimmed_reads")
 top_assembly_dir           = join(workpath, config['project']['id'], "metawrap_assembly")
 top_tax_dir                = join(workpath, config['project']['id'], "metawrap_kmer")
@@ -28,6 +29,30 @@ top_refine_dir             = join(workpath, config['project']['id'], "metawrap_b
 top_mags_dir               = join(workpath, config['project']['id'], "mags")
 top_mapping_dir            = join(workpath, config['project']['id'], "humann3_dna")
 top_centrifuger_dir        = join(workpath, config['project']['id'], "centrifuger_dna")
+top_resources_dir          = join(workpath, config['project']['id'], "resources")
+top_qc_summary_dir         = join(workpath, config['project']['id'], "qc_summary")
+
+# HUMAnN3-compatible MetaPhlAn mount from config/resources.json.
+humann3_metaphlan_db       = "/data2/metaphlan_v3"
+humann3_metaphlan_index    = "mpa_vJun23_CHOCOPhlAnSGB_202307"
+
+# Generic, sample-agnostic reconciliation thresholds for dna_sample_qc_summary
+# (Section below) -- not tuned to any particular organism or dataset. A
+# sample below this fraction of its raw read pairs still present after
+# dehosting+trimming is flagged regardless of why; a sample above this host-
+# aligned fraction is flagged regardless of what the host reference was.
+qc_min_overall_retained_pct = 50.0
+qc_max_host_pct              = 20.0
+
+# user-injected additional host/contaminant genome(s) for dehosting (--host-genome);
+# empty list (the default) means dehosting behaves exactly as it always has
+host_genome_paths          = config['options'].get('host_genome', [])
+injected_host_idx_dir      = join(top_resources_dir, "injected_host_genome")
+injected_host_idx_prefix   = join(injected_host_idx_dir, "injected_host")
+# bowtie2_dehost's own output is the pipeline's final dehosted fastq only when
+# there's no second screening pass to chain after it; otherwise it's an
+# intermediate that screen_injected_host_dna consumes and finalizes
+dna_dehost_tag             = "_dehost" if not host_genome_paths else "_dehost_prehostscreen"
 
 # workflow flags
 metawrap_container          = config["containers"]["metawrap"]
@@ -94,20 +119,18 @@ rule metawrap_read_qc_skipBmtagger:
         R2_pretrim_report   = join(top_readqc_dir, "{name}", "{name}_R2_pretrim_report.html"),
         R1_postrim_report   = join(top_readqc_dir, "{name}", "{name}_R1_postrim_report.html"),
         R2_postrim_report   = join(top_readqc_dir, "{name}", "{name}_R2_postrim_report.html"),
-        R1_trimmed          = join(top_trim_dir, "{name}", "{name}_R1_trimmed.fastq"),
-        R2_trimmed          = join(top_trim_dir, "{name}", "{name}_R2_trimmed.fastq"),
         R1_trimmed_gz       = join(top_trim_dir, "{name}", "{name}_R1_trimmed.fastq.gz"),
         R2_trimmed_gz       = join(top_trim_dir, "{name}", "{name}_R2_trimmed.fastq.gz"),
     params:
-        rname               = "metawrap_read_qc",
+        rname               = "metawrap_read_qc_skipBmtagger",
         sid                 = "{name}",
         this_qc_dir         = join(top_readqc_dir, "{name}"),
         trim_out            = join(top_trim_dir, "{name}"),
-        tmp_safe_dir        = join(config['options']['tmp_dir'], 'read_qc'),
-        tmpr1               = lambda _, output, input: join(config['options']['tmp_dir'], 'read_qc', str(basename(str(input.R1))).replace('_R1.', '_1.').replace('.gz', '')),
-        tmpr2               = lambda _, output, input: join(config['options']['tmp_dir'], 'read_qc', str(basename(str(input.R2))).replace('_R2.', '_2.').replace('.gz', '')),
+        tmp_safe_dir        = join(config['options']['tmp_dir'], 'read_qc', "{name}"),
+        tmpr1               = lambda _, output, input: join(config['options']['tmp_dir'], 'read_qc', _.name, str(basename(str(input.R1))).replace('_R1.', '_1.').replace('.gz', '')),
+        tmpr2               = lambda _, output, input: join(config['options']['tmp_dir'], 'read_qc', _.name, str(basename(str(input.R2))).replace('_R2.', '_2.').replace('.gz', '')),
     containerized: metawrap_container,
-    threads: int(cluster["metawrap_read_qc"].get('threads', default_threads)),
+    threads: int(cluster["metawrap_read_qc_skipBmtagger"].get('threads', default_threads)),
     shell: 
         """
             # safe temp directory
@@ -135,11 +158,12 @@ rule metawrap_read_qc_skipBmtagger:
             mw read_qc -1 {params.tmpr1} -2 {params.tmpr2} -t {threads} -o {params.this_qc_dir} --skip-bmtagger
 
             # collate fastq outputs to facilitate workflow, compress
-            ln -s {params.this_qc_dir}/final_pure_reads_1.fastq {params.trim_out}/{params.sid}_R1_trimmed.fastq
-            ln -s {params.this_qc_dir}/final_pure_reads_2.fastq {params.trim_out}/{params.sid}_R2_trimmed.fastq
             pigz -9 -p {threads} -c {params.this_qc_dir}/final_pure_reads_1.fastq  > {params.trim_out}/{params.sid}_R1_trimmed.fastq.gz
             pigz -9 -p {threads} -c {params.this_qc_dir}/final_pure_reads_2.fastq > {params.trim_out}/{params.sid}_R2_trimmed.fastq.gz
-            
+
+            # remove uncompressed trimmed fastqs now that gzipped copies exist
+            rm -f {params.this_qc_dir}/final_pure_reads_1.fastq {params.this_qc_dir}/final_pure_reads_2.fastq
+
             # collate outputs to facilitate
             mkdir -p {params.this_qc_dir}/dna
             ln -s {params.this_qc_dir}/post-QC_report/final_pure_reads_1_fastqc.html {params.this_qc_dir}/{params.sid}_R1_postrim_report.html
@@ -156,8 +180,9 @@ rule bowtie2_dehost:
         R1                          = join(top_trim_dir, "{name}", "{name}_R1_trimmed.fastq.gz"),
         R2                          = join(top_trim_dir, "{name}", "{name}_R2_trimmed.fastq.gz"),
     output:
-        R1_dehost                   = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
-        R2_dehost                   = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+        R1_dehost                   = join(top_trim_dir, "{name}", "{name}_R1" + dna_dehost_tag + ".fastq.gz"),
+        R2_dehost                   = join(top_trim_dir, "{name}", "{name}_R2" + dna_dehost_tag + ".fastq.gz"),
+        dehost_summary              = join(top_trim_dir, "{name}", "{name}_hg38_dehost_summary.txt"),
     params:
         rname                       = "bowtie2_dehost",
         sid                         = "{name}",
@@ -169,7 +194,7 @@ rule bowtie2_dehost:
         hg38_bowtie2_idx_prefix     = "/data2/bowtie2/hg38",
     containerized: bowtie2_samtools_container,
     threads: int(cluster["bowtie2_dehost"].get('threads', default_threads)),
-    shell: 
+    shell:
         """
             # safe temp directory
             if [ ! -d "{params.tmp_safe_dir}" ]; then mkdir -p "{params.tmp_safe_dir}"; fi
@@ -180,7 +205,7 @@ rule bowtie2_dehost:
             bowtie2 -p {threads} -x {params.hg38_bowtie2_idx_prefix} \
             -1 {input.R1} \
             -2 {input.R2} \
-            -S {params.bowtie2sam}    
+            -S {params.bowtie2sam}
 
             # run samtools to convert sam to bam
             samtools view -@ {threads} -bS {params.bowtie2sam} > {params.bowtie2bam}
@@ -196,7 +221,151 @@ rule bowtie2_dehost:
             -1 {output.R1_dehost} \
             -2 {output.R2_dehost} \
             -0 /dev/null -s /dev/null -n
+
+            # summarize the filter: read-pair counts straight from the BAMs
+            # already produced above, rather than re-decompressing fastqs
+            total_pairs=$(( $(samtools view -c -@ {threads} {params.bowtie2bam}) / 2 ))
+            retained_pairs=$(( $(samtools view -c -@ {threads} {params.bowtie2bamUnmappedSorted}) / 2 ))
+            removed_pairs=$(( total_pairs - retained_pairs ))
+            pct_removed=$(awk -v r="$removed_pairs" -v t="$total_pairs" 'BEGIN{{ printf "%.4f", (t>0)? r/t*100 : 0 }}')
+            pct_retained=$(awk -v r="$retained_pairs" -v t="$total_pairs" 'BEGIN{{ printf "%.4f", (t>0)? r/t*100 : 0 }}')
+            {{
+                echo "metamorph dehosting summary"
+                echo "============================"
+                echo "Sample:                  {params.sid}"
+                echo "Filter stage:            default host reference (hg38)"
+                echo "Reference index:         {params.hg38_bowtie2_idx_prefix}"
+                echo "Program:                 bowtie2 + samtools"
+                echo "Retention criterion:     read pair kept only if BOTH mates are unmapped to this reference (samtools view -f 12 -F 256)"
+                echo ""
+                echo "Input read pairs:        ${{total_pairs}}"
+                echo "Removed (mapped):        ${{removed_pairs}} (${{pct_removed}}%)"
+                echo "Retained (unmapped):     ${{retained_pairs}} (${{pct_retained}}%)"
+            }} > {output.dehost_summary}
         """
+
+
+if host_genome_paths:
+
+    rule build_injected_host_index:
+        """
+            Builds one combined bowtie2 index from every FASTA passed via
+            --host-genome, so the dehosting steps can screen reads against it
+            in addition to the default host reference. Only exists in the DAG
+            when --host-genome was actually given.
+        """
+        input:
+            genomes                 = host_genome_paths,
+        output:
+            index_complete           = touch(join(injected_host_idx_dir, "INJECTED_HOST_INDEX_COMPLETE")),
+        params:
+            rname                    = "build_injected_host_index",
+            idx_dir                  = injected_host_idx_dir,
+            idx_prefix               = injected_host_idx_prefix,
+            combined_fa              = join(injected_host_idx_dir, "injected_host_combined.fa"),
+            genome_files              = host_genome_paths,
+        containerized: bowtie2_samtools_container,
+        threads: int(cluster["build_injected_host_index"].get('threads', default_threads)),
+        shell:
+            """
+                mkdir -p {params.idx_dir}
+
+                # Any one (or combination) of the injected FASTA(s) may reuse
+                # generic, assembler-default contig names (e.g. "ptg000001l")
+                # that collide with each other -- seen directly with a
+                # multi-genome FASTA built from two separate assemblies that
+                # both used the same naming convention. bowtie2-build itself
+                # doesn't care, but a SAM/BAM header requires globally unique
+                # reference names, so samtools fails downstream otherwise.
+                # Rewrite every sequence to a guaranteed-unique ID up front,
+                # keeping the original name as a suffix for traceability.
+                for g in {params.genome_files}; do
+                    case "$g" in
+                        *.gz) zcat "$g" ;;
+                        *)    cat  "$g" ;;
+                    esac
+                done | awk '/^>/ {{n++; print ">injected_seq" n "_" substr($0,2); next}} {{print}}' > {params.combined_fa}
+
+                bowtie2-build --threads {threads} {params.combined_fa} {params.idx_prefix}
+            """
+
+
+    rule screen_injected_host_dna:
+        """
+            Second dehosting pass: screens reads already cleared of the
+            default host reference (bowtie2_dehost) against every genome
+            supplied via --host-genome, using the same both-mates-unmapped
+            criterion. Only exists in the DAG when --host-genome was given;
+            this rule's output is the pipeline's real, final dehosted fastq
+            in that case.
+        """
+        input:
+            R1                      = join(top_trim_dir, "{name}", "{name}_R1_dehost_prehostscreen.fastq.gz"),
+            R2                      = join(top_trim_dir, "{name}", "{name}_R2_dehost_prehostscreen.fastq.gz"),
+            index_complete           = join(injected_host_idx_dir, "INJECTED_HOST_INDEX_COMPLETE"),
+        output:
+            R1_dehost                = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
+            R2_dehost                = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+            dehost_summary           = join(top_trim_dir, "{name}", "{name}_injected_host_dehost_summary.txt"),
+        params:
+            rname                    = "screen_injected_host_dna",
+            sid                      = "{name}",
+            tmp_safe_dir             = join(config['options']['tmp_dir'], 'host_screen', "{name}"),
+            bowtie2sam               = join(config['options']['tmp_dir'], 'host_screen', "{name}", "{name}.injected_host.sam"),
+            bowtie2bam               = join(config['options']['tmp_dir'], 'host_screen', "{name}", "{name}.injected_host.bam"),
+            bowtie2bamUnmapped       = join(config['options']['tmp_dir'], 'host_screen', "{name}", "{name}.injected_host.unmapped.bam"),
+            bowtie2bamUnmappedSorted = join(config['options']['tmp_dir'], 'host_screen', "{name}", "{name}.injected_host.unmappedSorted.bam"),
+            injected_host_idx_prefix = injected_host_idx_prefix,
+            injected_genomes         = " ".join(host_genome_paths),
+        containerized: bowtie2_samtools_container,
+        threads: int(cluster["screen_injected_host_dna"].get('threads', default_threads)),
+        shell:
+            """
+                if [ ! -d "{params.tmp_safe_dir}" ]; then mkdir -p "{params.tmp_safe_dir}"; fi
+                tmp=$(mktemp -d -p "{params.tmp_safe_dir}")
+                trap 'rm -rf "{params.tmp_safe_dir}"' EXIT
+
+                # run bowtie against every user-injected host/contaminant genome
+                bowtie2 -p {threads} -x {params.injected_host_idx_prefix} \
+                -1 {input.R1} \
+                -2 {input.R2} \
+                -S {params.bowtie2sam}
+
+                samtools view -@ {threads} -bS {params.bowtie2sam} > {params.bowtie2bam}
+
+                # keep only pairs where neither mate mapped to any injected genome
+                samtools view -@ {threads} -b -f 12 -F 256 {params.bowtie2bam} > {params.bowtie2bamUnmapped}
+
+                samtools sort -@ {threads} -n {params.bowtie2bamUnmapped} -o {params.bowtie2bamUnmappedSorted}
+                samtools fastq -@ {threads} {params.bowtie2bamUnmappedSorted} \
+                -1 {output.R1_dehost} \
+                -2 {output.R2_dehost} \
+                -0 /dev/null -s /dev/null -n
+
+                # summarize the filter: read-pair counts straight from the BAMs
+                # already produced above, rather than re-decompressing fastqs
+                total_pairs=$(( $(samtools view -c -@ {threads} {params.bowtie2bam}) / 2 ))
+                retained_pairs=$(( $(samtools view -c -@ {threads} {params.bowtie2bamUnmappedSorted}) / 2 ))
+                removed_pairs=$(( total_pairs - retained_pairs ))
+                pct_removed=$(awk -v r="$removed_pairs" -v t="$total_pairs" 'BEGIN{{ printf "%.4f", (t>0)? r/t*100 : 0 }}')
+                pct_retained=$(awk -v r="$retained_pairs" -v t="$total_pairs" 'BEGIN{{ printf "%.4f", (t>0)? r/t*100 : 0 }}')
+                {{
+                    echo "metamorph dehosting summary"
+                    echo "============================"
+                    echo "Sample:                  {params.sid}"
+                    echo "Filter stage:            user-injected host/contaminant genome(s) (--host-genome)"
+                    echo "Injected genome FASTA(s): {params.injected_genomes}"
+                    echo "Combined index:          {params.injected_host_idx_prefix}"
+                    echo "Program:                 bowtie2 + samtools"
+                    echo "Retention criterion:     read pair kept only if BOTH mates are unmapped to this combined reference (samtools view -f 12 -F 256)"
+                    echo "Input to this stage:     output of the default hg38 screen (bowtie2_dehost); see {params.sid}_hg38_dehost_summary.txt"
+                    echo ""
+                    echo "Input read pairs:        ${{total_pairs}}"
+                    echo "Removed (mapped):        ${{removed_pairs}} (${{pct_removed}}%)"
+                    echo "Retained (unmapped):     ${{retained_pairs}} (${{pct_retained}}%)"
+                }} > {output.dehost_summary}
+            """
+
 
 rule dna_centrifuger:
     """
@@ -223,7 +392,7 @@ rule dna_centrifuger:
         centrifuger_idx_prefix      = "/data2/centrifuger/gtdb_r226+refseq_hvfc/cfr_gtdb_r226+refseq_hvfc",
     container: centrifuger_sylph_container,
     threads: int(cluster["dna_centrifuger"].get('threads', default_threads)),
-    shell: 
+    shell:
         """
         # Runs centrifuger on gDNA to classify taxonomic
         # composition of host removed reads
@@ -233,6 +402,7 @@ rule dna_centrifuger:
             -1 {input.R1_dehost} \\
             -2 {input.R2_dehost}  \\
         > {output.classification}
+
         # Runs centrifuger quant on gDNA to quantify
         # taxonomic composition of host removed reads
         # Centrifuger output file format
@@ -241,12 +411,237 @@ rule dna_centrifuger:
             -c {output.classification} \\
             --output-format 0 \\
         > {output.centrifuger_quant}
+
         # Metaphlan output file format
         centrifuger-quant \\
             -x {params.centrifuger_idx_prefix} \\
             -c {output.classification} \\
             --output-format 1 \\
         > {output.metaphlan_quant}
+        """
+
+
+rule dna_centrifuger_taxonomy:
+    """
+    Extracts the taxonomy tree Centrifuger's taxIDs resolve against,
+    straight out of the index itself -- the prebuilt gtdb_r226+refseq_hvfc
+    index doesn't ship a standalone nodes.dmp/names.dmp, so this is the
+    only way to get one. Pulled once and shared by every sample rather
+    than re-extracted per sample.
+    """
+    output:
+        nodes                        = join(top_centrifuger_dir, "centrifuger_taxonomy_nodes.dmp"),
+        names                        = join(top_centrifuger_dir, "centrifuger_taxonomy_names.dmp"),
+    params:
+        rname                        = "dna_centrifuger_taxonomy",
+        centrifuger_idx_prefix       = "/data2/centrifuger/gtdb_r226+refseq_hvfc/cfr_gtdb_r226+refseq_hvfc",
+    container: centrifuger_sylph_container,
+    threads: int(cluster["dna_centrifuger_taxonomy"].get("threads", default_threads)),
+    shell:
+        """
+        centrifuger-inspect \\
+            -x {params.centrifuger_idx_prefix} \\
+            --taxonomy-tree \\
+        > {output.nodes}
+        centrifuger-inspect \\
+            -x {params.centrifuger_idx_prefix} \\
+            --name-table \\
+        > {output.names}
+        """
+
+
+rule dna_read_based_master_sheet:
+    """
+    Builds a two-sheet Excel workbook for the read-based workflow: one
+    sheet rolling every sample's Centrifuger quantification report into
+    a cohort-level table (one row per taxID, its GTDB-style lineage
+    split into per-rank columns, and that taxon's relative abundance in
+    each sample), and a second sheet holding humann3's own MetaPhlAn4
+    results (merged_bugs_list.tsv) unmodified. These are kept on
+    separate sheets rather than joined into one table -- Centrifuger and
+    MetaPhlAn4 are different databases with differently-versioned
+    taxonomies that disagree on naming above the species rank, so
+    merging them into one row-per-taxon table would silently imply a
+    correspondence that isn't really there. See
+    workflow/scripts/read_based_master_sheet.py for the details.
+    """
+    input:
+        nodes                         = join(top_centrifuger_dir, "centrifuger_taxonomy_nodes.dmp"),
+        names                         = join(top_centrifuger_dir, "centrifuger_taxonomy_names.dmp"),
+        quant_reports                 = expand(join(top_centrifuger_dir, "{name}_centrifuger_quantification_report.tsv"), name=samples),
+        metaphlan_bugs_list           = join(top_mapping_dir, 'merged_bugs_list.tsv'),
+    output:
+        read_based_master             = join(top_results_dir, "read_based_master_sheet.xlsx"),
+    params:
+        rname                        = "dna_read_based_master_sheet",
+        quant_report_args             = " ".join(
+            "--quant-report " + name + "=" + join(top_centrifuger_dir, name + "_centrifuger_quantification_report.tsv")
+            for name in samples
+        ),
+    containerized: metaphlan_utils_container,
+    threads: int(cluster["dna_read_based_master_sheet"].get("threads", default_threads)),
+    shell:
+        """
+        python3 workflow/scripts/read_based_master_sheet.py \\
+            --nodes {input.nodes} \\
+            --names {input.names} \\
+            {params.quant_report_args} \\
+            --metaphlan-bugs-list {input.metaphlan_bugs_list} \\
+            --output {output.read_based_master}
+        """
+
+rule dna_sample_qc_summary:
+    """
+    Joins measurements already produced by the read-qc, dehosting, and
+    classification rules above into one QC/provenance row per sample:
+    raw/trimmed read counts and FastQC module statuses, dehosting pair
+    counts and host-alignment rate, and Centrifuger's classified fraction
+    and domain-level breakdown -- plus reconciliation flags for the ways
+    this join could silently be wrong (R1/R2 desync, a count that rose
+    instead of fell between stages, the classifier's actual input not
+    matching what dehosting reported producing, a missing/empty file,
+    unusually high host content, or unusually low overall retention).
+    See workflow/scripts/sample_qc_summary.py for the actual logic; this
+    rule only locates the right files and counts the two numbers that
+    script deliberately doesn't trust from any single upstream file
+    (the dehosted FASTQs' own R1/R2 pair counts).
+    """
+    input:
+        fastqc_pretrim_r1              = join(top_readqc_dir, "{name}", "{name}_R1_pretrim_report.html"),
+        fastqc_pretrim_r2               = join(top_readqc_dir, "{name}", "{name}_R2_pretrim_report.html"),
+        fastqc_posttrim_r1              = join(top_readqc_dir, "{name}", "{name}_R1_postrim_report.html"),
+        fastqc_posttrim_r2               = join(top_readqc_dir, "{name}", "{name}_R2_postrim_report.html"),
+        hg38_dehost_summary             = join(top_trim_dir, "{name}", "{name}_hg38_dehost_summary.txt"),
+        injected_host_dehost_summary    = (join(top_trim_dir, "{name}", "{name}_injected_host_dehost_summary.txt") if host_genome_paths else []),
+        R1_dehost                       = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
+        R2_dehost                       = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+        classification                  = join(top_centrifuger_dir, "{name}_centrifuger_classification.tsv"),
+        centrifuger_quant               = join(top_centrifuger_dir, "{name}_centrifuger_quantification_report.tsv"),
+    output:
+        qc_summary                      = join(top_qc_summary_dir, "{name}_qc_summary.tsv"),
+    params:
+        rname                           = "dna_sample_qc_summary",
+        sid                             = "{name}",
+        workflow_mode                   = config["options"]["workflow"],
+        pipeline_version                = config["project"]["version"],
+        pipeline_git_commit             = config["project"]["git_commit_hash"],
+        max_host_pct                    = qc_max_host_pct,
+        min_overall_retained_pct        = qc_min_overall_retained_pct,
+        injected_summary_arg            = lambda wc: (
+            "--injected-host-dehost-summary " + join(top_trim_dir, wc.name, wc.name + "_injected_host_dehost_summary.txt")
+            if host_genome_paths else ""
+        ),
+    containerized: metawrap_container,
+    threads: int(cluster["dna_sample_qc_summary"].get("threads", default_threads)),
+    shell:
+        """
+        r1_dehost_count=$(( $(zcat {input.R1_dehost} | wc -l) / 4 ))
+        r2_dehost_count=$(( $(zcat {input.R2_dehost} | wc -l) / 4 ))
+
+        python3 workflow/scripts/sample_qc_summary.py \\
+            --sample-id {params.sid} \\
+            --library-type DNA \\
+            --workflow {params.workflow_mode} \\
+            --pipeline-version {params.pipeline_version} \\
+            --pipeline-git-commit {params.pipeline_git_commit} \\
+            --fastqc-pretrim-r1 {input.fastqc_pretrim_r1} \\
+            --fastqc-pretrim-r2 {input.fastqc_pretrim_r2} \\
+            --fastqc-posttrim-r1 {input.fastqc_posttrim_r1} \\
+            --fastqc-posttrim-r2 {input.fastqc_posttrim_r2} \\
+            --hg38-dehost-summary {input.hg38_dehost_summary} \\
+            {params.injected_summary_arg} \\
+            --classification-tsv {input.classification} \\
+            --quant-report {input.centrifuger_quant} \\
+            --dehosted-r1-count ${{r1_dehost_count}} \\
+            --dehosted-r2-count ${{r2_dehost_count}} \\
+            --max-host-pct {params.max_host_pct} \\
+            --min-overall-retained-pct {params.min_overall_retained_pct} \\
+            --output {output.qc_summary}
+        """
+
+rule dna_qc_summary_merge:
+    """
+    Concatenates every sample's dna_sample_qc_summary row into one
+    cohort-level TSV with a single header -- the per-sample files stay
+    around too (same pattern as the per-sample vs. merged bugs-list
+    tables elsewhere in this workflow), this just adds the one-file view.
+    """
+    input:
+        expand(join(top_qc_summary_dir, "{name}_qc_summary.tsv"), name=samples),
+    output:
+        qc_summary_merged                = join(workpath, config['project']['id'], "qc_summary.tsv"),
+    params:
+        rname                            = "dna_qc_summary_merge",
+    containerized: metawrap_container,
+    threads: int(cluster["dna_qc_summary_merge"].get("threads", default_threads)),
+    shell:
+        """
+        head -n 1 {input[0]} > {output.qc_summary_merged}
+        for f in {input}; do
+            tail -n +2 "$f" >> {output.qc_summary_merged}
+        done
+        """
+
+rule dna_kraken2:
+    """Classify final dehosted DNA read pairs against the mounted Kraken 2 database."""
+    input:
+        R1 = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
+        R2 = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+    output:
+        classification = join(top_kraken2_dir, "{name}_kraken2_classification.tsv.gz"),
+        report = join(top_kraken2_dir, "{name}_kraken2.kreport"),
+    log:
+        join(top_log_dir, "kraken2_dna", "{name}_kraken2.log"),
+    params:
+        rname = "dna_kraken2",
+        db = "/data2/KRAKEN_DB2",
+    threads: int(cluster["dna_kraken2"].get("threads", default_threads)),
+    container: config["images"]["kraken2"],
+    shell:
+        """
+        kraken2 --db {params.db:q} --threads {threads} --paired --gzip-compressed \\
+            --report {output.report:q} {input.R1:q} {input.R2:q} 2> {log:q} \\
+            | gzip -c > {output.classification:q}
+        """
+
+
+rule dna_metaphlan:
+    """
+        Profile the final dehosted DNA reads with the standalone LATEST (Jan26) metaphlan4 index.
+
+        Metaphlan in bb3 env in metawrap container:
+            $   > singularity exec \
+                    /data/OpenOmics/SIFs/metamorph_metawrap_0.1.0.sif \
+                    bash -ce ". /opt/conda/etc/profile.d/conda.sh && conda activate bb3; metaphlan --version"
+                > INFO:    squashfuse not found, will not be able to use gocryptfs
+                > INFO:    gocryptfs not found, will not be able to use gocryptfs
+                > MetaPhlAn version 4.0.6 (1 Mar 2023)
+    """
+    input:
+        R1 = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
+        R2 = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+    output:
+        profile = join(top_metaphlan_dir, "{name}_metaphlan_jan26_profile.tsv"),
+    log:
+        join(top_log_dir, "metaphlan_dna", "{name}_metaphlan_jan26.log"),
+    params:
+        rname = "dna_metaphlan",
+        db = "/data2/metaphlan",
+        index = "mpa_vJan26_CHOCOPhlAnSGB_202605",
+        tmp_dir = config["options"]["tmp_dir"],
+    threads: int(cluster["dna_metaphlan"].get("threads", default_threads)),
+    containerized: metawrap_container,
+    shell:
+        """
+        . /opt/conda/etc/profile.d/conda.sh && conda activate bb3
+        metaphlan {input.R1:q},{input.R2:q} \
+            --input_type fastq \
+            --bowtie2db {params.db:q} \
+            --index {params.index:q} \
+            --offline --no_map \
+            --tmp_dir "{params.tmp_dir}" \
+            --nproc {threads} \
+            --output_file {output.profile:q} > {log:q} 2>&1
         """
 
 rule dna_humann_classify:
@@ -269,7 +664,8 @@ rule dna_humann_classify:
         uniref_db           = "/data2/uniref",      # from <root>/config/resources.json
         chocophlan_db       = "/data2/chocophlan",  # from <root>/config/resources.json
         util_map_db         = "/data2/um",          # from <root>/config/resources.json
-        metaphlan_db        = "/data2/metaphlan",   # from <root>/config/resources.json
+        metaphlan_db        = humann3_metaphlan_db,
+        metaphlan_index     = humann3_metaphlan_index,
         deep_mode           = "\\\n        --bypass-translated-search" if not config["options"]["shallow_profile"] else "",
     threads: int(cluster["dna_humann_classify"].get('threads', default_threads)),
     containerized: metawrap_container,
@@ -290,7 +686,7 @@ rule dna_humann_classify:
         --threads {threads} \
         --input {params.tmpread} \
         --input-format fastq.gz {params.deep_mode} \
-        --metaphlan-options "--bowtie2db {params.metaphlan_db} --nproc {threads} --offline" \
+        --metaphlan-options "--bowtie2db {params.metaphlan_db} --index {params.metaphlan_index} --nproc {threads} --offline" \
         --output-basename {params.sid} \
         --log-level DEBUG \
         --o-log {output.humann_log} \
@@ -322,7 +718,7 @@ rule dna_humann_diversity_calculation:
         div_dir             = join("metagenome_results/humann3_dna", "diversity_analysis"),
         wunif_log           = join("metagenome_results/humann3_dna", "diversity_analysis", "merged_bugs_list_weighted-unifrac.log"),
         unwunif_log         = join("metagenome_results/humann3_dna", "diversity_analysis", "merged_bugs_list_unweighted-unifrac.log"),
-        tree                = "/data2/mpa_nwk_tree/mpa_vJan21_CHOCOPhlAnSGB_202103.nwk",
+        tree                = join(humann3_metaphlan_db, humann3_metaphlan_index + ".nwk"),
     containerized: metaphlan_utils_container,
     threads: int(cluster["dna_humann_diversity_calculation"].get('threads', default_threads)),
     shell:
@@ -554,8 +950,8 @@ rule metawrap_binning:
         bin_mem                     = mem2int(cluster['metawrap_binning'].get("mem", default_memory)),
         mw_trim_linker_R1           = join(top_trim_dir, "{name}", "{name}_1.fastq"),
         mw_trim_linker_R2           = join(top_trim_dir, "{name}", "{name}_2.fastq"),
-        tmp_bin_dir                 = join(config['options']['tmp_dir'], 'bin'),
-        tmp_binref_dir              = join(config['options']['tmp_dir'], 'bin_rf'),
+        tmp_bin_dir                 = join(config['options']['tmp_dir'], 'bin', "{name}"),
+        tmp_binref_dir              = join(config['options']['tmp_dir'], 'bin_rf', "{name}"),
         min_perc_complete           = "50",
         max_perc_contam             = "5",
     singularity: metawrap_container,
@@ -619,9 +1015,9 @@ rule metawrap_binning:
 
 rule bin_stats:
     input:
-        maxbin_bins                 = join(top_binning_dir, "{name}", "maxbin2_bins"),
-        metabat2_bins               = join(top_binning_dir, "{name}", "metabat2_bins"),
-        metawrap_bins               = join(top_binning_dir, "{name}", "metawrap_50_5_bins"),
+        maxbin_assignments          = join(top_binning_dir, "{name}", "maxbin2_bins.contigs"),
+        metabat2_assignments        = join(top_binning_dir, "{name}", "metabat2_bins.contigs"),
+        metawrap_assignments        = join(top_binning_dir, "{name}", "metawrap_50_5_bins.contigs"),
         maxbin_stats                = join(top_binning_dir, "{name}", "maxbin2_bins.stats"),
         metabat2_stats              = join(top_binning_dir, "{name}", "metabat2_bins.stats"),
         metawrap_stats              = join(top_binning_dir, "{name}", "metawrap_50_5_bins.stats"),
@@ -633,19 +1029,30 @@ rule bin_stats:
     params:
         rname                       = "bin_stats",
         sid                         = "{name}",
-        this_bin_dir                = join(top_refine_dir, "{name}"),
-        # count number of fasta files in the bin folders to get count of bins
-        metabat2_num_bins           = lambda wc, input: str(len([fn for fn in os.listdir(input.metabat2_bins) if "unbinned" not in fn.lower()])),
-        maxbin_num_bins             = lambda wc, input: str(len([fn for fn in os.listdir(input.maxbin_bins) if "unbinned" not in fn.lower()])),
-        metawrap_num_bins           = lambda wc, input: str(len([fn for fn in os.listdir(input.metawrap_bins) if "unbinned" not in fn.lower()])),
-    shell:
-        """
-        metabat2_contigs=$(cat {input.metabat2_bins}/*fa | grep -c "^>")
-        maxbin_configs=$(cat {input.maxbin_bins}/*fa | grep -c "^>")
-        metawrap_contigs=$(cat {input.metawrap_bins}/*fa | grep -c "^>")
-        echo "SampleID\tmetabat2_bins\tmaxbin2_bins\tmetaWRAP_50_5_bins\tmetabat2_contigs\tmaxbin2_contigs\tmetaWRAP_50_5_contigs" > {output.this_refine_summary}
-        echo "{params.sid}\t{params.metabat2_num_bins}\t{params.maxbin_num_bins}\t{params.metawrap_num_bins}\t$metabat2_contigs\t$maxbin_configs\t$metawrap_contigs" >> {output.this_refine_summary}
-        
+    run:
+        import csv
+        import re
+
+        bin_counts = []
+        contig_counts = []
+        for assignments in (input.metabat2_assignments, input.maxbin_assignments, input.metawrap_assignments):
+            bins = set()
+            contigs = 0
+            with open(assignments) as handle:
+                for _, bin_id in csv.reader(handle, delimiter="\t"):
+                    if re.fullmatch(r"bin\.[0-9]+", bin_id):
+                        bins.add(bin_id)
+                        contigs += 1
+            bin_counts.append(len(bins))
+            contig_counts.append(contigs)
+
+        with open(output.this_refine_summary, "w") as handle:
+            writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+            writer.writerow(("SampleID", "metabat2_bins", "maxbin2_bins", "metaWRAP_50_5_bins",
+                             "metabat2_contigs", "maxbin2_contigs", "metaWRAP_50_5_contigs"))
+            writer.writerow([wildcards.name, *bin_counts, *contig_counts])
+
+        shell("""
         # name contigs with SID
         cat {input.maxbin_stats} | sed 's/^bin./{params.sid}_bin./g' > {output.named_stats_maxbin2}
         sed -i '1 s/^.*$/genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner/' {output.named_stats_maxbin2}
@@ -653,7 +1060,7 @@ rule bin_stats:
         sed -i '1 s/^.*$/genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner/' {output.named_stats_metabat2}
         cat {input.metawrap_stats} | sed 's/^bin./{params.sid}_bin./g' > {output.named_stats_metawrap}
         sed -i '1 s/^.*$/genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner/' {output.named_stats_metawrap}
-        """
+        """)
 
 
 rule cumulative_bin_stats:
@@ -669,32 +1076,16 @@ rule cumulative_bin_stats:
         cumulative_metawrap_stats   = join(top_refine_dir, "cumulative_stats_metawrap.txt"),
     params:
         rname                       = "cumulative_bin_stats",
-        refine_dir                  = top_refine_dir
     shell:
         """
-        # generate cumulative binning summary
-        echo "SampleID\tmetabat2_bins\tmaxbin2_bins\tmetaWRAP_50_5_bins\tmetabat2_contigs\tmaxbin2_contigs\tmetaWRAP_50_5_contigs" > {output.cumulative_bin_summary}
-        for report in `ls {params.refine_dir}/*/RefinedBins_summmary.txt`; do 
-            tail -n+2 $report >> {output.cumulative_bin_summary}
-        done
+        # Keep one header and concatenate only the reports declared for this cohort.
+        awk 'FNR > 1 || NR == 1' {input.this_refine_summary:q} > {output.cumulative_bin_summary:q}
+        awk 'FNR > 1 || NR == 1' {input.named_stats_maxbin2:q} > {output.cumulative_maxbin_stats:q}
+        awk 'FNR > 1 || NR == 1' {input.named_stats_metabat2:q} > {output.cumulative_metabat2_stats:q}
+        awk 'FNR > 1 || NR == 1' {input.named_stats_metawrap:q} > {output.cumulative_metawrap_stats:q}
 
-        # generate cumulative statistic report for binning
-        FNs="genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner"
-        echo $FNs > {output.cumulative_metabat2_stats}
-        for report in `ls {params.refine_dir}/*/named_maxbin2_bins.stats`; do
-            tail -n+2 $report  >> {output.cumulative_maxbin_stats}
-        done
-        echo $FNs > {output.cumulative_metabat2_stats}
-        for report in `ls {params.refine_dir}/*/named_maxbin2_bins.stats`; do
-            tail -n+2 $report  >> {output.cumulative_metabat2_stats}
-        done
-        echo $FNs > {output.cumulative_metawrap_stats}
-        for report in `ls {params.refine_dir}/*/named_maxbin2_bins.stats`; do
-            tail -n+2 $report >> {output.cumulative_metawrap_stats}
-        done
-
-        if $(wc -l < {output.cumulative_bin_summary}) -le 1; then
-            echo "No information in bin refinement summary!" 1>&2
+        if [ "$(wc -l < {output.cumulative_bin_summary:q})" -le 1 ]; then
+            echo "No information in bin refinement summary!" >&2
             exit 1
         fi
         """
@@ -772,11 +1163,30 @@ rule derep_bins:
         second_cluster_algo         = "fastANI"
     shell:
         """
-        # tmp directory creation and destruction
-        if [ ! -d "{params.tmpdir}" ]; then mkdir -p "{params.tmpdir}"; fi
-        tmp=$(mktemp -d -p "{params.tmpdir}")
-        export TMPDIR=${{tmp}}
-        trap 'rm -rf "${{tmp}}"' EXIT
+        # dRep's CheckM calls (prodigal + hmmfetch marker-gene extraction, run with
+        # {threads} parallel workers across every bin) do a lot of small-file I/O.
+        # Point dRep's actual working/output directory at node-local lscratch (this
+        # rule reserves it via cluster.json's gres) instead of the shared network
+        # --tmp-dir: it's faster, and it stops that many-small-files churn from
+        # contending with every other job on the shared filesystem. Falls back to
+        # the configured --tmp-dir when not running under Slurm (e.g. local testing).
+        if [ -n "${{SLURM_JOB_ID:-}}" ] && [ -d "/lscratch/${{SLURM_JOB_ID}}" ]; then
+            DREP_WORKROOT="/lscratch/${{SLURM_JOB_ID}}"
+        else
+            DREP_WORKROOT="{params.tmpdir}"
+        fi
+        if [ ! -d "$DREP_WORKROOT" ]; then mkdir -p "$DREP_WORKROOT"; fi
+        tmp=$(mktemp -d -p "$DREP_WORKROOT")
+        drep_work=$(mktemp -d -p "$DREP_WORKROOT")
+        # dRep's CheckM calls use Python's multiprocessing.Manager(), which binds a
+        # Unix domain socket under $TMPDIR; AF_UNIX socket paths have a hard ~108-byte
+        # kernel limit. $DREP_WORKROOT can be arbitrarily long, so point TMPDIR at a
+        # short-named symlink (under the system tmp directory, not $DREP_WORKROOT)
+        # that resolves to the real tmp dir instead of using the long path directly.
+        short_tmp=$(mktemp -u -t drep_ckm.XXXXXX)
+        ln -s "${{tmp}}" "${{short_tmp}}"
+        export TMPDIR=${{short_tmp}}
+        trap 'rm -rf "${{tmp}}" "${{drep_work}}"; rm -f "${{short_tmp}}"' EXIT
 
         # activate conda environment, initialize checkm, check deps
         . /opt/conda/etc/profile.d/conda.sh && conda activate checkm
@@ -787,12 +1197,16 @@ rule derep_bins:
         # run drep
         DREP_BINS=$(ls {params.bindir}/*/{params.metawrap_dir_name}/*.fa | tr '\\n' ' ')
         NUM_BINS=$(ls 2>/dev/null -Ubad1 -- {params.bindir}/*/{params.metawrap_dir_name}/*.fa | wc -l)
-        NUM_CHUNK=$(( $NUM_BINS/3 ))
+        # ceiling division so --primary_chunksize is never 0 (dRep raises
+        # "ValueError: range() arg 3 must not be zero" on a 0 chunksize,
+        # which floor division produces whenever there are fewer than 3 bins)
+        NUM_CHUNK=$(( (NUM_BINS + 2) / 3 ))
         NUM_CHUNK=$(echo $NUM_CHUNK | awk '{{print int($1+0.5)}}')
         mkdir -p {params.outto}
 
         echo "drep bins: ${{DREP_BINS}}"
         echo "num bins: ${{NUM_BINS}}"
+        echo "dRep scratch work dir: ${{drep_work}}"
 
         # threshold informed by NIDDK-5: /data/NIDDK_IDSS/projects/NIDDK-5_metamorph/genomeInfo.csv
         if [[ ${{NUM_BINS}} -ge 2000 ]]; then
@@ -811,9 +1225,16 @@ rule derep_bins:
                 --multiround_primary_clustering \\
                 --primary_chunksize $NUM_CHUNK \\
                 --run_tertiary_clustering \\
-                {params.outto}
+                ${{drep_work}}
         else
-            echo "\033[0;36mSMALL bin set detected, **NOT** using flags '--multiround_primary_clustering' and '--genomeInfo'\033[0m"
+            echo "\033[0;36mSMALL bin set detected, **NOT** using flags '--multiround_primary_clustering', '--genomeInfo', or '--run_tertiary_clustering'\033[0m"
+            # --run_tertiary_clustering re-clusters dRep's winning/representative
+            # genomes as an extra consistency check. With a small, closely-related
+            # bin set it's common for every genome to collapse into a single
+            # winning representative, which leaves tertiary clustering with an
+            # empty distance matrix and crashes dRep ("ValueError: The number of
+            # observations cannot be determined on an empty distance matrix").
+            # Skip it here; it's only meaningful with enough winners to compare.
             dRep dereplicate -d \\
                 -g ${{DREP_BINS}} \\
                 -p {threads} \\
@@ -825,9 +1246,20 @@ rule derep_bins:
                 --S_algorithm {params.second_cluster_algo} \\
                 -comp {params.completeness} \\
                 --primary_chunksize $NUM_CHUNK \\
-                --run_tertiary_clustering \\
-                {params.outto}
-                touch {params.outto}/dRep.SMALL_BINSET_WARNING
+                ${{drep_work}}
+                touch ${{drep_work}}/dRep.SMALL_BINSET_WARNING
+        fi
+
+        # Only the four items downstream rules actually read ever leave lscratch;
+        # dRep's heavy intermediate churn (data/checkM, data/prodigal, etc.) is left
+        # behind on node-local scratch and cleaned up by the trap above.
+        mkdir -p {params.outto}/data_tables {params.outto}/figures {params.outto}/log
+        cp -r ${{drep_work}}/data_tables/. {params.outto}/data_tables/
+        cp -r ${{drep_work}}/figures/. {params.outto}/figures/
+        cp -r ${{drep_work}}/log/. {params.outto}/log/
+        cp -r ${{drep_work}}/dereplicated_genomes {params.outto}/dereplicated_genomes
+        if [ -f ${{drep_work}}/dRep.SMALL_BINSET_WARNING ]; then
+            cp ${{drep_work}}/dRep.SMALL_BINSET_WARNING {params.outto}/dRep.SMALL_BINSET_WARNING
         fi
         """
 
@@ -924,9 +1356,9 @@ rule gtdbtk_classify:
     input:
         dRep_dir                    = join(top_refine_dir, "dRep", "dereplicated_genomes"),
     output:
-        gtdbtk_dir                   = directory(join(top_tax_dir, "GTDBTK_classify_wf"))
-    threads: 
-        int(cluster["gtdbtk_classify"].get("threads", default_threads)),
+        gtdbtk_dir                  = directory(join(top_tax_dir, "GTDBTK_classify_wf")),
+        gtdbtk_summary              = join(top_tax_dir, "GTDBTK_classify_wf", "gtdbtk.bac120.summary.tsv")    
+    threads: int(cluster["gtdbtk_classify"].get("threads", default_threads)),
     params:
         rname                       = "gtdbtk_classify",
         tmp_safe_dir                = join(config['options']['tmp_dir'], 'gtdbtk_classify'),
@@ -937,7 +1369,16 @@ rule gtdbtk_classify:
         # tmp dir
         if [ ! -d "{params.tmp_safe_dir}" ]; then mkdir -p "{params.tmp_safe_dir}"; fi
         tmp=$(mktemp -d -p "{params.tmp_safe_dir}")
-        trap 'rm -rf "{params.tmp_safe_dir}"' EXIT
+        # GTDB-Tk parallelizes Prodigal with Python's multiprocessing.Manager(),
+        # which binds a Unix domain socket under --tmpdir; AF_UNIX socket paths
+        # have a hard ~108-byte kernel limit. {params.tmp_safe_dir} can be
+        # arbitrarily long (e.g. a site-configured --tmp-dir), so point
+        # --tmpdir at a short-named symlink (under the system tmp directory)
+        # that resolves to the real tmp dir instead of using the long path
+        # directly. Files still land under {params.tmp_safe_dir}.
+        short_tmp=$(mktemp -u -t gtdbtk.XXXXXX)
+        ln -s "${{tmp}}" "${{short_tmp}}"
+        trap 'rm -rf "{params.tmp_safe_dir}"; rm -f "${{short_tmp}}"' EXIT
 
         # activate conda env & db path
         . /opt/conda/etc/profile.d/conda.sh && conda activate checkm
@@ -948,11 +1389,47 @@ rule gtdbtk_classify:
             --genome_dir {input.dRep_dir} \
             --out_dir {output.gtdbtk_dir} \
             --cpus {threads} \
-            --tmpdir {params.tmp_safe_dir} \
+            --tmpdir ${{short_tmp}} \
             --skip_ani_screen \
             --full_tree \
             --force \
             --extension fa
+        """
+
+
+rule assembly_master_sheet:
+    """
+    Rolls gtdbtk_classify's per-bin lineage calls, derep_bins' CheckM
+    completeness/contamination scores, each bin's own genome size and
+    contig count (counted directly from its dereplicated FASTA), and
+    bbtools_index_map's per-sample read-recruitment fractions into one
+    assembly-wide mastersheet: one row per dereplicated bin, its GTDB
+    lineage split out into per-rank columns, its QC metrics, and the
+    fraction of each sample's reads recruited to it.
+    """
+    input:
+        gtdbtk_summary               = join(top_tax_dir, "GTDBTK_classify_wf", "gtdbtk.bac120.summary.tsv"),
+        genome_info                  = join(top_refine_dir, "genomeInfo.csv"),
+        dereplicated_genomes_dir     = join(top_refine_dir, "dRep", "dereplicated_genomes"),
+        refstats                     = expand(join(top_mags_dir, "{name}", "DNA", "{name}.refstats"), name=samples),
+    output:
+        assembly_master               = join(top_results_dir, "assembly_master_sheet.tsv"),
+    params:
+        rname                        = "assembly_master_sheet",
+        refstats_args                = " ".join(
+            "--refstats " + name + "=" + join(top_mags_dir, name, "DNA", name + ".refstats")
+            for name in samples
+        ),
+    singularity: metawrap_container,
+    threads: int(cluster["assembly_master_sheet"].get("threads", default_threads)),
+    shell:
+        """
+        python3 workflow/scripts/gtdbtk_master_sheet.py \\
+            --gtdbtk-summary {input.gtdbtk_summary} \\
+            --genome-info {input.genome_info} \\
+            --dereplicated-genomes-dir {input.dereplicated_genomes_dir} \\
+            {params.refstats_args} \\
+            --output {output.assembly_master}
         """
 
 
@@ -974,7 +1451,16 @@ rule gunc_detection:
         # tmp dir
         if [ ! -d "{params.tmp_safe_dir}" ]; then mkdir -p "{params.tmp_safe_dir}"; fi
         tmp=$(mktemp -d -p "{params.tmp_safe_dir}")
-        trap 'rm -rf "{params.tmp_safe_dir}"' EXIT
+        # gunc parallelizes with Python's multiprocessing.Manager(), which binds a
+        # Unix domain socket under --temp_dir; AF_UNIX socket paths have a hard
+        # ~108-byte kernel limit. {params.tmp_safe_dir} can be arbitrarily long
+        # (e.g. a site-configured --tmp-dir), so point --temp_dir at a
+        # short-named symlink (under the system tmp directory) that resolves to
+        # the real tmp dir instead of using the long path directly. Files still
+        # land under {params.tmp_safe_dir}.
+        short_tmp=$(mktemp -u -t gunc.XXXXXX)
+        ln -s "${{tmp}}" "${{short_tmp}}"
+        trap 'rm -rf "{params.tmp_safe_dir}"; rm -f "${{short_tmp}}"' EXIT
         # activate conda env
         . /opt/conda/etc/profile.d/conda.sh && conda activate checkm
         # run gunc
@@ -982,7 +1468,7 @@ rule gunc_detection:
         gunc run \
             --input_dir {input.drep_genomes} \
             --threads {threads} \
-            --temp_dir {params.tmp_safe_dir} \
+            --temp_dir ${{short_tmp}} \
             --out_dir {output.GUNC_detect_out} \
             --sensitive \
             --detailed_output \

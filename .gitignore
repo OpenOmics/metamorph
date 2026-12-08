@@ -117,8 +117,7 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
-/site
+# Generated documentation
 site/
 
 # mypy
@@ -150,9 +149,6 @@ output/
 tmp/
 scratch/
 
-# mkdocs documentation
-site/
-
 # Pipeline generated files or directories
 .tests/*/
 .snakemake/
@@ -174,3 +170,10 @@ test.sh
 test_*/
 tmp_*/
 .*vscode
+
+# Vignette output
+zymo-d6305-d6306-vignette/
+
+# biowulf cruft
+AGENTS.md
+docs/biowulf-agents.md

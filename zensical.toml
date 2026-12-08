@@ -1,0 +1,101 @@
+# On Biowulf, follow the repository instructions in AGENTS.md.
+[project]
+site_name = "metamorph"
+site_author = "Skyler Kuhn"
+site_description = "An awesome metagenomics and metatranscriptomics pipeline"
+site_url = "https://openomics.github.io/metamorph/"
+repo_name = "OpenOmics/metamorph"
+repo_url = "https://github.com/OpenOmics/metamorph"
+edit_uri = "edit/main/docs/"
+copyright = "Copyright &copy; 2023 OpenOmics"
+extra_css = ["css/extra.css"]
+exclude_docs = """
+/README.md
+/biowulf-agents.md
+"""
+
+nav = [
+    { "About" = "index.md" },
+    { "Manual" = [
+        { "Introduction" = "manual/introduction.md" },
+    ] },
+    { "Vignette" = [
+        { "ZymoBIOMICS DNA Standard (D6305)" = "manual/zymo-d6305-d6306-vignette.md" },
+    ] },
+    { "Walkthrough" = "walkthrough.md" },
+    { "Commands" = [
+        { "metamorph run" = "usage/run.md" },
+        { "metamorph unlock" = "usage/unlock.md" },
+        { "metamorph install" = "usage/install.md" },
+        { "metamorph cache" = "usage/cache.md" },
+    ] },
+    { "FAQ" = [
+        { "General Questions" = "faq/questions.md" },
+    ] },
+    { "License" = "license.md" },
+]
+
+[project.theme]
+variant = "classic"
+features = ["navigation.tabs", "navigation.top", "toc.integrate"]
+logo = "assets/icons/doc-book.svg"
+favicon = "assets/favicon/favicon.ico"
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "material/lightbulb-on"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "material/weather-night"
+toggle.name = "Switch to light mode"
+
+[project.plugins.search]
+
+[project.plugins."git-revision-date-localized"]
+type = "iso_date"
+
+[project.plugins.minify]
+minify_html = true
+
+[[project.extra.social]]
+icon = "fontawesome/solid/users"
+link = "https://idss-bioinformatics.nih.gov/"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/OpenOmics"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/docker"
+link = "https://hub.docker.com/u/skchronicles"
+
+[project.markdown_extensions]
+md_in_html = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+meta = {}
+toc.permalink = true
+pymdownx.arithmatex.generic = true
+pymdownx.betterem.smart_enable = "all"
+pymdownx.caret = {}
+pymdownx.critic = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.highlight = {}
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink.repo_url_shorthand = true
+pymdownx.magiclink.user = "OpenOmics"
+pymdownx.magiclink.repo = "metamorph"
+pymdownx.mark = {}
+pymdownx.smartsymbols = {}
+pymdownx.snippets.check_paths = true
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tilde = {}

@@ -29,6 +29,9 @@ Before getting started, we highly recommend reading through the [usage](https://
 
 For more information about issues or trouble-shooting a problem, please checkout our [FAQ](https://openomics.github.io/metamorph/faq/questions/) prior to [opening an issue on Github](https://github.com/OpenOmics/metamorph/issues).
 
+## Vignette
+The [ZymoBIOMICS DNA Standard vignette](https://openomics.github.io/metamorph/manual/zymo-d6305-d6306-vignette/) compares metamorph's read-based and assembly-based composition estimates with the vendor's expected composition for one D6305 mock-community sample.
+
 ## Dependencies
 **Requires:** `singularity>=3.5`  `snakemake>=6.0`
 
