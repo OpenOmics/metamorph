@@ -48,6 +48,13 @@
         "time": "2-00:00:00",
         "gres": "lscratch:600"
     },
+    "dna_kraken2": {
+        "threads": 8,
+        "mem": "108G",
+        "partition": "norm",
+        "time": "0-04:00:00",
+        "gres": "lscratch:16"
+    },
     "dna_centrifuger": {
         "threads": 4,
         "mem": "200G",

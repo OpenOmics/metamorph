@@ -110,7 +110,7 @@ This is the cheapest, fastest mode, and a good default for "does my data look re
     --mode local --workflow read-based --sif-cache /data/OpenOmics/SIFs --dry-run
 ```
 
-`read-based` runs everything in `pre-screen`, then adds functional and taxonomic profiling on the same dehosted reads using HUMAnN3 and standalone MetaPhlAn4 (Jan26):
+`read-based` runs everything in `pre-screen`, then adds functional and taxonomic profiling on the same dehosted reads using HUMAnN3, Kraken 2 and standalone MetaPhlAn4 (Jan26):
 
 ```text
 job                                 count
@@ -123,12 +123,13 @@ dna_centrifuger_taxonomy                1
 dna_humann_classify                     2
 dna_humann_diversity_calculation        1
 dna_humann_summarize                    1
+dna_kraken2                             2
 dna_metaphlan                           2
 dna_qc_summary_merge                    1
 dna_read_based_master_sheet             1
 dna_sample_qc_summary                   2
 metawrap_read_qc_skipBmtagger           2
-total                                  19
+total                                  21
 ```
 
 `dna_humann_classify` runs per sample; `dna_humann_diversity_calculation` and `dna_humann_summarize` each run once across *all* samples in the sheet — they merge per-sample gene family/pathway abundance tables and compute diversity metrics (Shannon, richness, Jaccard, UniFrac), which is why those two only appear once regardless of sample count. Use `--shallow-profile` here if you want to skip HUMAnN3's translated-search step for a faster (if less sensitive) run.
@@ -200,6 +201,7 @@ dna_decompress_dehost_reads             2
 dna_humann_classify                     2
 dna_humann_diversity_calculation        1
 dna_humann_summarize                    1
+dna_kraken2                             2
 dna_metaphlan                           2
 dna_qc_summary_merge                    1
 dna_read_based_master_sheet             1
@@ -210,7 +212,7 @@ metawrap_binning                        2
 metawrap_genome_assembly                2
 metawrap_read_qc_skipBmtagger           2
 prep_genome_info                        1
-total                                  36
+total                                  38
 ```
 
 Each of the shared upstream steps (`metawrap_read_qc_skipBmtagger`, `bowtie2_dehost`) is computed exactly once and reused by both the read-based and assembly-based branches — Snakemake's DAG deduplicates on output file, so choosing `combined` over running `read-based` and `assembly-based` separately saves the cost of redoing QC and dehosting twice.
@@ -226,6 +228,7 @@ Regardless of mode, `--output` is a self-contained Snakemake working directory. 
 - `metagenome_results/metawrap_read_qc_skipBmtagger/<sample>/` — pre/post-trim FastQC reports.
 - `metagenome_results/trimmed_reads/<sample>/` — trimmed and dehosted FASTQ.
 - `metagenome_results/centrifuger_dna/` — taxonomic classification/quantification tables.
+- `metagenome_results/kraken2_dna/` (`read-based` and `combined`) — per-pair Kraken 2 classifications and per-sample taxonomic reports.
 - `metagenome_results/metaphlan_dna/{name}_metaphlan_jan26_profile.tsv` (`read-based`/`combined` only) — per-sample taxonomic relative abundances from Jan26.
 - `metagenome_results/humann3_dna/` (`read-based`/`combined` only) — gene family, pathway abundance/coverage, and diversity tables.
 - `metagenome_results/mags/` (`assembly-based`/`combined` only) — dereplicated, taxonomically classified metagenome-assembled genomes and their per-sample statistics.

@@ -1,5 +1,6 @@
 {
     "images": {
+        "kraken2": "docker://nciccbr/ccbr_kraken_v2.1.1:v0.0.1",
         "metawrap": "docker://rroutsong/metamorph_metawrap:0.1.0",
         "metaphlan_utils": "docker://skchronicles/metaphlan-utils:v0.1.0",
         "bowtie2_samtools": "docker://rroutsong/bowtie2-2.5:0.0.1",

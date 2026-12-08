@@ -20,7 +20,7 @@ nav = [
         { "Introduction" = "manual/introduction.md" },
     ] },
     { "Vignette" = [
-        { "ZymoBIOMICS DNA Standard (D6305/D6306)" = "manual/zymo-d6305-d6306-vignette.md" },
+        { "ZymoBIOMICS DNA Standard (D6305)" = "manual/zymo-d6305-d6306-vignette.md" },
     ] },
     { "Walkthrough" = "walkthrough.md" },
     { "Commands" = [

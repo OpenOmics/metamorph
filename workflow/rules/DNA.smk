@@ -34,6 +34,7 @@ top_qc_summary_dir         = join(workpath, config['project']['id'], "qc_summary
 
 # HUMAnN3-compatible MetaPhlAn mount from config/resources.json.
 humann3_metaphlan_db       = "/data2/metaphlan_v3"
+humann3_metaphlan_index    = "mpa_vJun23_CHOCOPhlAnSGB_202307"
 
 # Generic, sample-agnostic reconciliation thresholds for dna_sample_qc_summary
 # (Section below) -- not tuned to any particular organism or dataset. A
@@ -581,6 +582,29 @@ rule dna_qc_summary_merge:
         done
         """
 
+rule dna_kraken2:
+    """Classify final dehosted DNA read pairs against the mounted Kraken 2 database."""
+    input:
+        R1 = join(top_trim_dir, "{name}", "{name}_R1_dehost.fastq.gz"),
+        R2 = join(top_trim_dir, "{name}", "{name}_R2_dehost.fastq.gz"),
+    output:
+        classification = join(top_kraken2_dir, "{name}_kraken2_classification.tsv.gz"),
+        report = join(top_kraken2_dir, "{name}_kraken2.kreport"),
+    log:
+        join(top_log_dir, "kraken2_dna", "{name}_kraken2.log"),
+    params:
+        rname = "dna_kraken2",
+        db = "/data2/KRAKEN_DB2",
+    threads: int(cluster["dna_kraken2"].get("threads", default_threads)),
+    container: config["images"]["kraken2"],
+    shell:
+        """
+        kraken2 --db {params.db:q} --threads {threads} --paired --gzip-compressed \\
+            --report {output.report:q} {input.R1:q} {input.R2:q} 2> {log:q} \\
+            | gzip -c > {output.classification:q}
+        """
+
+
 rule dna_metaphlan:
     """
         Profile the final dehosted DNA reads with the standalone LATEST (Jan26) metaphlan4 index.
@@ -641,7 +665,7 @@ rule dna_humann_classify:
         chocophlan_db       = "/data2/chocophlan",  # from <root>/config/resources.json
         util_map_db         = "/data2/um",          # from <root>/config/resources.json
         metaphlan_db        = humann3_metaphlan_db,
-        metaphlan_index     = "mpa_vJun23_CHOCOPhlAnSGB_202307",
+        metaphlan_index     = humann3_metaphlan_index,
         deep_mode           = "\\\n        --bypass-translated-search" if not config["options"]["shallow_profile"] else "",
     threads: int(cluster["dna_humann_classify"].get('threads', default_threads)),
     containerized: metawrap_container,
@@ -694,7 +718,7 @@ rule dna_humann_diversity_calculation:
         div_dir             = join("metagenome_results/humann3_dna", "diversity_analysis"),
         wunif_log           = join("metagenome_results/humann3_dna", "diversity_analysis", "merged_bugs_list_weighted-unifrac.log"),
         unwunif_log         = join("metagenome_results/humann3_dna", "diversity_analysis", "merged_bugs_list_unweighted-unifrac.log"),
-        tree                = "/data2/mpa_nwk_tree/mpa_vJan21_CHOCOPhlAnSGB_202103.nwk",
+        tree                = join(humann3_metaphlan_db, humann3_metaphlan_index + ".nwk"),
     containerized: metaphlan_utils_container,
     threads: int(cluster["dna_humann_diversity_calculation"].get('threads', default_threads)),
     shell:
@@ -991,9 +1015,9 @@ rule metawrap_binning:
 
 rule bin_stats:
     input:
-        maxbin_bins                 = join(top_binning_dir, "{name}", "maxbin2_bins"),
-        metabat2_bins               = join(top_binning_dir, "{name}", "metabat2_bins"),
-        metawrap_bins               = join(top_binning_dir, "{name}", "metawrap_50_5_bins"),
+        maxbin_assignments          = join(top_binning_dir, "{name}", "maxbin2_bins.contigs"),
+        metabat2_assignments        = join(top_binning_dir, "{name}", "metabat2_bins.contigs"),
+        metawrap_assignments        = join(top_binning_dir, "{name}", "metawrap_50_5_bins.contigs"),
         maxbin_stats                = join(top_binning_dir, "{name}", "maxbin2_bins.stats"),
         metabat2_stats              = join(top_binning_dir, "{name}", "metabat2_bins.stats"),
         metawrap_stats              = join(top_binning_dir, "{name}", "metawrap_50_5_bins.stats"),
@@ -1005,19 +1029,30 @@ rule bin_stats:
     params:
         rname                       = "bin_stats",
         sid                         = "{name}",
-        this_bin_dir                = join(top_refine_dir, "{name}"),
-        # count number of fasta files in the bin folders to get count of bins
-        metabat2_num_bins           = lambda wc, input: str(len([fn for fn in os.listdir(input.metabat2_bins) if "unbinned" not in fn.lower()])),
-        maxbin_num_bins             = lambda wc, input: str(len([fn for fn in os.listdir(input.maxbin_bins) if "unbinned" not in fn.lower()])),
-        metawrap_num_bins           = lambda wc, input: str(len([fn for fn in os.listdir(input.metawrap_bins) if "unbinned" not in fn.lower()])),
-    shell:
-        """
-        metabat2_contigs=$(cat {input.metabat2_bins}/*fa | grep -c "^>")
-        maxbin_configs=$(cat {input.maxbin_bins}/*fa | grep -c "^>")
-        metawrap_contigs=$(cat {input.metawrap_bins}/*fa | grep -c "^>")
-        echo "SampleID\tmetabat2_bins\tmaxbin2_bins\tmetaWRAP_50_5_bins\tmetabat2_contigs\tmaxbin2_contigs\tmetaWRAP_50_5_contigs" > {output.this_refine_summary}
-        echo "{params.sid}\t{params.metabat2_num_bins}\t{params.maxbin_num_bins}\t{params.metawrap_num_bins}\t$metabat2_contigs\t$maxbin_configs\t$metawrap_contigs" >> {output.this_refine_summary}
-        
+    run:
+        import csv
+        import re
+
+        bin_counts = []
+        contig_counts = []
+        for assignments in (input.metabat2_assignments, input.maxbin_assignments, input.metawrap_assignments):
+            bins = set()
+            contigs = 0
+            with open(assignments) as handle:
+                for _, bin_id in csv.reader(handle, delimiter="\t"):
+                    if re.fullmatch(r"bin\.[0-9]+", bin_id):
+                        bins.add(bin_id)
+                        contigs += 1
+            bin_counts.append(len(bins))
+            contig_counts.append(contigs)
+
+        with open(output.this_refine_summary, "w") as handle:
+            writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+            writer.writerow(("SampleID", "metabat2_bins", "maxbin2_bins", "metaWRAP_50_5_bins",
+                             "metabat2_contigs", "maxbin2_contigs", "metaWRAP_50_5_contigs"))
+            writer.writerow([wildcards.name, *bin_counts, *contig_counts])
+
+        shell("""
         # name contigs with SID
         cat {input.maxbin_stats} | sed 's/^bin./{params.sid}_bin./g' > {output.named_stats_maxbin2}
         sed -i '1 s/^.*$/genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner/' {output.named_stats_maxbin2}
@@ -1025,7 +1060,7 @@ rule bin_stats:
         sed -i '1 s/^.*$/genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner/' {output.named_stats_metabat2}
         cat {input.metawrap_stats} | sed 's/^bin./{params.sid}_bin./g' > {output.named_stats_metawrap}
         sed -i '1 s/^.*$/genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner/' {output.named_stats_metawrap}
-        """
+        """)
 
 
 rule cumulative_bin_stats:
@@ -1041,32 +1076,16 @@ rule cumulative_bin_stats:
         cumulative_metawrap_stats   = join(top_refine_dir, "cumulative_stats_metawrap.txt"),
     params:
         rname                       = "cumulative_bin_stats",
-        refine_dir                  = top_refine_dir
     shell:
         """
-        # generate cumulative binning summary
-        echo "SampleID\tmetabat2_bins\tmaxbin2_bins\tmetaWRAP_50_5_bins\tmetabat2_contigs\tmaxbin2_contigs\tmetaWRAP_50_5_contigs" > {output.cumulative_bin_summary}
-        for report in `ls {params.refine_dir}/*/RefinedBins_summmary.txt`; do 
-            tail -n+2 $report >> {output.cumulative_bin_summary}
-        done
+        # Keep one header and concatenate only the reports declared for this cohort.
+        awk 'FNR > 1 || NR == 1' {input.this_refine_summary:q} > {output.cumulative_bin_summary:q}
+        awk 'FNR > 1 || NR == 1' {input.named_stats_maxbin2:q} > {output.cumulative_maxbin_stats:q}
+        awk 'FNR > 1 || NR == 1' {input.named_stats_metabat2:q} > {output.cumulative_metabat2_stats:q}
+        awk 'FNR > 1 || NR == 1' {input.named_stats_metawrap:q} > {output.cumulative_metawrap_stats:q}
 
-        # generate cumulative statistic report for binning
-        FNs="genome\tcompleteness\tcontamination\tGC\tlineage\tN50\tsize\tbinner"
-        echo $FNs > {output.cumulative_metabat2_stats}
-        for report in `ls {params.refine_dir}/*/named_maxbin2_bins.stats`; do
-            tail -n+2 $report  >> {output.cumulative_maxbin_stats}
-        done
-        echo $FNs > {output.cumulative_metabat2_stats}
-        for report in `ls {params.refine_dir}/*/named_maxbin2_bins.stats`; do
-            tail -n+2 $report  >> {output.cumulative_metabat2_stats}
-        done
-        echo $FNs > {output.cumulative_metawrap_stats}
-        for report in `ls {params.refine_dir}/*/named_maxbin2_bins.stats`; do
-            tail -n+2 $report >> {output.cumulative_metawrap_stats}
-        done
-
-        if $(wc -l < {output.cumulative_bin_summary}) -le 1; then
-            echo "No information in bin refinement summary!" 1>&2
+        if [ "$(wc -l < {output.cumulative_bin_summary:q})" -le 1 ]; then
+            echo "No information in bin refinement summary!" >&2
             exit 1
         fi
         """

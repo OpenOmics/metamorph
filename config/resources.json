@@ -111,11 +111,6 @@
             "from": "/data/CCBR_Pipeliner/db/PipeDB/Indices/GTFs/hg38",
             "mode": "rw"
         },{
-            "name": "mpa_nwk",
-            "to": "/data2/mpa_nwk_tree",
-            "from": "/data/OpenOmics/references/metamorph/metaphlan_diversity_calculation",
-            "mode": "rw"
-	    },{
             "name": "centrifuger",
             "to": "/data2/centrifuger/gtdb_r226+refseq_hvfc",
             "from": "/data/OpenOmics/references/centrifuger/gtdb_r226+refseq_hvfc",

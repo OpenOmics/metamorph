@@ -112,13 +112,15 @@ Each of the following arguments is optional, and do not need to be provided.
 > Available workflows:
 >
 > - `pre-screen`: perform quality control, host-read removal, and run Centrifuger on dehosted reads.
-> - `read-based`: perform functional profiling with HUMAnN3 and standalone DNA taxonomic profiling with MetaPhlAn4 (Jan26). This stage follows pre-screening.
+> - `read-based`: perform functional profiling with HUMAnN3 and DNA taxonomic profiling with Kraken 2 and standalone MetaPhlAn4 (Jan26). This stage follows pre-screening.
 > - `assembly-based`: perform the assembly and binning workflow on dehosted reads. This stage also follows pre-screening.
 > - `combined`: perform all steps included in the preceding modes.
 >
 > ***Example:*** `--workflow combined`
 >
 > The `read-based` and `combined` modes write one standalone Jan26 profile per DNA sample to `metagenome_results/metaphlan_dna/{name}_metaphlan_jan26_profile.tsv`. HUMAnN3 uses the Jun23 index for its own profiles.
+>
+> Kraken 2 classifies the final dehosted DNA read pairs against the configured `KRAKEN2_DB`. Both modes save one gzipped classification line per read pair in `metagenome_results/kraken2_dna/{name}_kraken2_classification.tsv.gz` and a standard taxonomic report in `metagenome_results/kraken2_dna/{name}_kraken2.kreport`.
 
 ---
 
